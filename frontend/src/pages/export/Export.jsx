@@ -1,32 +1,34 @@
 import React, { useState } from "react";
-import { api } from "../../api/client.js";
+import { api, fetchBlobUrl } from "../../api/client.js";
 
 export default function Export() {
   const [loadingMode, setLoadingMode] = useState(null); // "24h" | "all" | null
 
-  const handleExport = (hours = null) => {
+  const handleExport = async (hours = null) => {
     setLoadingMode(hours ? "24h" : "all");
     const url = hours ? `/api/exports/sheet?hours=${hours}` : "/api/exports/sheet";
 
-    api(url, { method: "POST" })
-      .then((res) => {
-        alert(res.message);
-        if (res.download_url) {
-          const a = document.createElement("a");
-          a.href = res.download_url;
-          a.download = "";
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-        }
-      })
-      .catch((err) => {
-        alert(
-          "Lỗi xuất file: " +
-            (err.message || "Hãy đảm bảo có ít nhất 1 hóa đơn hợp lệ để xuất.")
-        );
-      })
-      .finally(() => setLoadingMode(null));
+    try {
+      const res = await api(url, { method: "POST" });
+      alert(res.message);
+      if (res.download_url) {
+        const blobUrl = await fetchBlobUrl(res.download_url);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = res.download_url.split("/").pop() || "bang-ke.xlsx";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      }
+    } catch (err) {
+      alert(
+        "Lỗi xuất file: " +
+          (err.message || "Hãy đảm bảo có ít nhất 1 hóa đơn hợp lệ để xuất.")
+      );
+    } finally {
+      setLoadingMode(null);
+    }
   };
 
   return (

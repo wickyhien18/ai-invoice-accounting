@@ -74,9 +74,9 @@ export default function PurchaseOrders() {
 
       {showForm && (
         <form onSubmit={handleCreatePO} className="p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-          <div><label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Mã PO</label><input type="text" placeholder="VD: PO-2026-067" value={poNumber} onChange={(e) => setPoNumber(e.target.value)} className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"/></div>
-          <div><label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Nhà cung cấp</label><input type="text" placeholder="VD: Công ty TNHH Bờ Đen" value={vendor} onChange={(e) => setVendor(e.target.value)} className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"/></div>
-          <div><label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Tổng tiền dự kiến (VNĐ)</label><input type="number" placeholder="VD: 15000000" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"/></div>
+          <div><label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Mã PO</label><input type="text" maxLength={30} placeholder="VD: PO-2026-067" value={poNumber} onChange={(e) => setPoNumber(e.target.value)} className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"/></div>
+          <div><label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Nhà cung cấp</label><input type="text" maxLength={200} placeholder="VD: Công ty TNHH Bờ Đen" value={vendor} onChange={(e) => setVendor(e.target.value)} className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"/></div>
+          <div><label className="block text-xs font-semibold text-slate-600 uppercase mb-1">Tổng tiền dự kiến (VNĐ)</label><input type="number" min="0.01" step="0.01" placeholder="VD: 15000000" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"/></div>
           <div><button type="submit" className="w-full bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors shadow-sm">Lưu PO</button></div>
         </form>
       )}

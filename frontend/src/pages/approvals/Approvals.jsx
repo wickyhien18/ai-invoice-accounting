@@ -175,6 +175,7 @@ const QuickReviewModal = ({ invoiceId, onClose, onApprove, onReject, isProcessin
                   <textarea 
                     value={rejectReason} 
                     onChange={e => setRejectReason(e.target.value)}
+                    maxLength={255}
                     className="w-full border rounded-md p-2 mb-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 bg-slate-50"
                     rows="3" placeholder="Nhập lý do..." disabled={isProcessing}
                   />

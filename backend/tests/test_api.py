@@ -47,3 +47,54 @@ def test_approve_reject_only_pending_invoices(client):
 
 def test_purchase_orders_need_login(client):
     assert client.get("/api/purchase-orders").status_code == 401
+
+
+def test_reject_reason_max_length(client):
+    iid = _invoice("cho_duyet")
+    assert client.post(f"/api/invoices/{iid}/reject?reason={'x' * 300}",
+                       headers=login(client, "ktt@t.local")).status_code == 422
+
+
+def test_purchase_order_validates_input(client):
+    h = login(client, "ktv@t.local")
+    bad = {"order_date": "2026-01-01", "expected_amount": "1000"}
+    assert client.post("/api/purchase-orders", json={**bad, "po_number": "P" * 50,
+                                                     "vendor": "V"}, headers=h).status_code == 422
+    assert client.post("/api/purchase-orders", json={**bad, "po_number": "P1",
+                                                     "vendor": "V" * 300}, headers=h).status_code == 422
+    assert client.post("/api/purchase-orders", json={"po_number": "P1", "vendor": "V",
+                                                     "order_date": "2026-01-01",
+                                                     "expected_amount": "-5"}, headers=h).status_code == 422
+
+
+def test_export_sheet_hours_validated(client):
+    h = login(client, "ktv@t.local")
+    assert client.post("/api/exports/sheet?hours=0", headers=h).status_code == 422
+    assert client.post("/api/exports/sheet?hours=999999999999999999999", headers=h).status_code == 422
+
+
+def test_approvals_handles_missing_total(client):
+    from app.database import SessionLocal
+    from app.models import Invoice
+    with SessionLocal() as db:
+        db.add_all([Invoice(uploaded_by=1, file_path=f"tmp{i}.xml", file_type="xml", status="cho_duyet",
+                            total_amount=None if i == 0 else 1000, seller_name="TMP") for i in range(3)])
+        db.commit()
+    assert client.get("/api/approvals", headers=login(client, "ktt@t.local")).status_code == 200
+
+
+def test_submit_requires_journal_entries(client):
+    from app.database import SessionLocal
+    from app.models import JournalEntry
+    iid = _invoice("cho_xac_nhan")
+    h = login(client, "ktv@t.local")
+    assert client.post(f"/api/invoices/{iid}/submit", headers=h).status_code == 409
+    with SessionLocal() as db:
+        db.add(JournalEntry(invoice_id=iid, debit_account="6422", credit_account="331", amount=1))
+        db.commit()
+    assert client.post(f"/api/invoices/{iid}/submit", headers=h).status_code == 200
+
+
+def test_export_download_requires_login(client):
+    assert client.get("/api/exports/download/x.xlsx").status_code == 401
+    assert client.get("/api/exports/download/x.xlsx", headers=login(client, "ktv@t.local")).status_code == 404

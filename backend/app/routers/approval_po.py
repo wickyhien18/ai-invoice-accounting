@@ -9,11 +9,12 @@ import openpyxl
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.invoice import Invoice
+from app.models.journal_entry import JournalEntry
 from app.models.matching_result import MatchingResult
 from app.models.purchase_order import PurchaseOrder
 from app.security import get_current_user, require_role
@@ -22,10 +23,10 @@ from app.config import settings
 
 # Schema kiểm tra dữ liệu từ Frontend khi tạo PO mới
 class POCreate(BaseModel):
-    po_number: str
-    vendor: str
+    po_number: str = Field(min_length=1, max_length=30)
+    vendor: str = Field(min_length=1, max_length=200)
     order_date: date
-    expected_amount: Decimal
+    expected_amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
 
 router = APIRouter(prefix="/api", tags=["Gói C - Duyệt & PO"])
 
@@ -161,7 +162,7 @@ def detect_anomalies_in_invoices(invoices):
     if not invoices or len(invoices) < 3:
         return invoices
     
-    amounts = [float(inv.total_amount or inv.total or 0) for inv in invoices]
+    amounts = [float(inv.total_amount or 0) for inv in invoices]
     
     # Tính ngưỡng trung bình để lọc
     avg_amount = sum(amounts) / len(amounts)
@@ -171,7 +172,7 @@ def detect_anomalies_in_invoices(invoices):
     preds = clf.fit_predict(X)
     
     for i, inv in enumerate(invoices):
-        amt = float(inv.total_amount or inv.total or 0)
+        amt = float(inv.total_amount or 0)
         
         # CHỈ BẮT LỖI NẾU: Mô hình đánh dấu bất thường (-1) VÀ số tiền phải CAO HƠN hẳn mặt bằng chung (VD: > 500 triệu)
         by_ml = preds[i] == -1 and amt > max(500000000, avg_amount * 5)
@@ -215,6 +216,8 @@ async def submit_invoice(invoice_id: int, db: Session = Depends(get_db), current
         raise HTTPException(status_code=404, detail="Không tìm thấy hóa đơn")
     if invoice.status not in ("cho_xac_nhan", "da_luu", "tu_choi"):
         raise HTTPException(status_code=409, detail=f"Hóa đơn đang ở trạng thái “{invoice.status}”, không thể gửi duyệt")
+    if not db.query(JournalEntry).filter(JournalEntry.invoice_id == invoice_id).count():
+        raise HTTPException(status_code=409, detail="Hóa đơn chưa có bút toán. Hãy gán định khoản trước khi gửi duyệt")
     
     invoice.status = "cho_duyet"
     db.commit()
@@ -240,7 +243,7 @@ async def approve_invoice(invoice_id: int, db: Session = Depends(get_db), curren
     return {"message": f"Hóa đơn {invoice_id} đã được phê duyệt.", "status": "da_duyet", "approved_by": current_user.email}
 
 @router.post("/invoices/{invoice_id}/reject")
-async def reject_invoice(invoice_id: int, reason: str, db: Session = Depends(get_db), current_user = Depends(require_role("KTT"))):
+async def reject_invoice(invoice_id: int, reason: str = Query(..., max_length=255), db: Session = Depends(get_db), current_user = Depends(require_role("KTT"))):
     invoice = db.query(Invoice).filter(Invoice.invoice_id == invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=404, detail="Không tìm thấy hóa đơn")
@@ -261,7 +264,7 @@ async def reject_invoice(invoice_id: int, reason: str, db: Session = Depends(get
 # ---------------------------------------------------------
 @router.post("/exports/sheet")
 async def export_sheet(
-    hours: int | None = Query(None, description="Lọc hóa đơn được duyệt trong N giờ gần nhất"),
+    hours: int | None = Query(None, ge=1, le=8760, description="Lọc hóa đơn được duyệt trong N giờ gần nhất"),
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
@@ -502,12 +505,11 @@ async def export_sheet(
     }
 
 @router.get("/exports/download/{filename}")
-async def download_export(filename: str):
-    BASE_DIR = Path(__file__).resolve().parent.parent.parent 
-    filepath = BASE_DIR / "storage" / "exports" / filename
-    
-    if not filepath.exists():
-        raise HTTPException(status_code=404, detail=f"File không tồn tại ở đường dẫn: {filepath}")
+async def download_export(filename: str, _=Depends(get_current_user)):
+    export_dir = (Path(__file__).resolve().parent.parent.parent / "storage" / "exports").resolve()
+    filepath = (export_dir / filename).resolve()
+    if filepath.parent != export_dir or not filepath.is_file():
+        raise HTTPException(status_code=404, detail="File không tồn tại")
         
     return FileResponse(
         str(filepath), 
