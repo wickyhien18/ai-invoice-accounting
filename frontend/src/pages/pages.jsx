@@ -10,3 +10,4 @@ export { default as Catalog } from "./catalog/Catalog.jsx";
 export { default as Approvals } from "./approvals/Approvals.jsx";
 export { default as PurchaseOrders } from "./po/PurchaseOrders.jsx";
 export { default as Export } from "./export/Export.jsx";
+export { default as Reports } from "./reports/Reports.jsx";

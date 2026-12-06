@@ -6,7 +6,15 @@ from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
+BACKEND_DIR = ROOT_DIR / "backend"
 load_dotenv(ROOT_DIR / ".env")
+
+
+def _backend_path(p: str) -> Path:
+    """Duong dan tuong doi tinh tu thu muc backend/, KHONG tinh tu thu muc dang dung. Truoc day chay
+    script tu backend/scripts/ (VD `cd scripts && python seed_demo.py`) se tao nham backend/scripts/storage/."""
+    path = Path(p)
+    return path if path.is_absolute() else BACKEND_DIR / path
 
 
 class Settings:
@@ -18,7 +26,7 @@ class Settings:
     secret_key = os.getenv("SECRET_KEY", "change_me_to_a_long_random_string")
     access_token_expire_minutes = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "480"))
     ai_service_url = os.getenv("AI_SERVICE_URL", "http://localhost:8001")
-    upload_dir = Path(os.getenv("UPLOAD_DIR", "storage/uploads"))
+    upload_dir = _backend_path(os.getenv("UPLOAD_DIR", "storage/uploads"))
 
     @property
     def database_url(self) -> str:

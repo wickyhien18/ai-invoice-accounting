@@ -15,7 +15,7 @@ import unicodedata
 from collections import Counter
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Account, CategoryAlias, Invoice, ItemCategory, JournalEntry

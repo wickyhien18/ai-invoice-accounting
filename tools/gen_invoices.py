@@ -14,7 +14,7 @@ Chay:  python gen_invoices.py --n 40 --out data_test --seed 1 [--style portal]
 
 Ghi chu nhan: mau_so = '1' va ky_hieu = 'C26TAA' (khong gom mau so). Mot so hoa don hien thi 'Ky hieu: 1C26TAA'.
 """
-import argparse, csv, json, random, subprocess, os
+import argparse, csv, json, random, subprocess
 from datetime import date, timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -74,7 +74,7 @@ def money_words(n):
     if n == 0:
         return "Không đồng"
     units = ["", " nghìn", " triệu", " tỷ"]
-    parts, i, started = [], 0, False
+    started = False
     groups = []
     while n:
         groups.append(n % 1000)
