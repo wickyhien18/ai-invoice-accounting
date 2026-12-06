@@ -4,7 +4,7 @@ import { api, getToken, setToken } from "./api/client.js";
 import ThemeToggle from "./components/ThemeToggle.jsx";
 import Login from "./pages/Login.jsx";
 import { UserContext } from "./userContext.js";
-import { Approvals, Entries, Export, PurchaseOrders, Review, Upload } from "./pages/pages.jsx";
+import { Approvals, Entries, Export, PurchaseOrders, Reports, Review, Upload } from "./pages/pages.jsx";
 import Catalog from "./pages/catalog/Catalog.jsx";
 
 // Chu so huu khung giao dien (nav, bao ve route theo vai tro): Duong (C9)
@@ -17,6 +17,7 @@ const NAV = [
   ["/catalog", "Bút toán", ["KTT"]],
   ["/approvals", "Hàng chờ duyệt", ["KTT"]],
   ["/po", "PO", ["KTV"]],
+  ["/reports", "Báo cáo", ["KTV", "KTT"]],
   ["/export", "Xuất", ["KTV", "KTT"]],
 ];
 
@@ -66,6 +67,7 @@ export default function App() {
             <Route path="/catalog" element={only(["KTT"], <Catalog />)} />
             <Route path="/approvals" element={only(["KTT"], <Approvals />)} />
             <Route path="/po" element={only(["KTV"], <PurchaseOrders />)} />
+            <Route path="/reports" element={only(["KTV", "KTT"], <Reports />)} />
             <Route path="/export" element={only(["KTV", "KTT"], <Export />)} />
           </Routes>
         </UserContext.Provider>

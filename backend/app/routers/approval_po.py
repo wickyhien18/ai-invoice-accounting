@@ -3,13 +3,13 @@ from sklearn.ensemble import IsolationForest
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 from pathlib import Path
-import os
+from typing import Literal
 import httpx
 import openpyxl
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -28,7 +28,28 @@ class POCreate(BaseModel):
     order_date: date
     expected_amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
 
-router = APIRouter(prefix="/api", tags=["Gói C - Duyệt & PO"])
+    # Cắt khoảng trắng 2 đầu TRƯỚC khi kiểm tra độ dài: "   " thành "" và bị báo lỗi.
+    # (PO có tên NCC rỗng sẽ "khớp" với mọi hóa đơn khi đối chiếu, vì "" nằm trong mọi chuỗi)
+    @field_validator("po_number", "vendor", mode="before")
+    @classmethod
+    def strip_text(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+# Schema khi sửa PO: giống lúc tạo, thêm trạng thái (không gửi thì giữ nguyên)
+class POUpdate(POCreate):
+    status: Literal["dang_mo", "da_doi_chieu"] | None = None
+
+
+def next_auto_po_number(taken: set, start: int) -> tuple[str, int]:
+    """Sinh mã PO tự động dạng PO-2026-001 không trùng với mã đã có (kể cả PO người dùng tự tạo
+    hoặc sau khi xóa PO làm số lượng giảm). Trả về (mã, số thứ tự kế tiếp để dùng lần sau)."""
+    n = max(start, 1)
+    while f"PO-2026-{n:03d}" in taken:
+        n += 1
+    return f"PO-2026-{n:03d}", n + 1
+
+router =APIRouter(prefix="/api", tags=["Gói C - Duyệt & PO"])
 
 # Nhãn tiếng Việt của trạng thái hóa đơn, dùng cho thông báo lỗi (không in mã nội bộ ra cho người dùng)
 STATUS_VI = {"dang_xu_ly": "đang xử lý", "loi_xu_ly": "lỗi xử lý", "cho_xac_nhan": "chờ xác nhận",
@@ -43,7 +64,9 @@ def ensure_pos_for_invoices(db: Session, current_user_id: int = 1, target_invoic
         return
 
     existing_pos = db.query(PurchaseOrder).all()
-    existing_vendors = {p.vendor.strip().lower() for p in existing_pos}
+    # bo qua PO co ten NCC rong (du lieu cu): "" nam trong moi chuoi nen se "khop" voi moi hoa don
+    existing_vendors = {p.vendor.strip().lower() for p in existing_pos if p.vendor and p.vendor.strip()}
+    taken_numbers = {p.po_number for p in existing_pos}
     po_count = len(existing_pos) + 1
 
     for inv in invoices:
@@ -54,8 +77,10 @@ def ensure_pos_for_invoices(db: Session, current_user_id: int = 1, target_invoic
         # Kiểm tra xem nhà cung cấp này đã có PO nào tương ứng chưa
         has_po = any(seller_clean in v or v in seller_clean for v in existing_vendors)
         if not has_po:
+            po_number, po_count = next_auto_po_number(taken_numbers, po_count)
+            taken_numbers.add(po_number)
             new_po = PurchaseOrder(
-                po_number=f"PO-2026-00{po_count}",
+                po_number=po_number,
                 vendor=inv.seller_name,
                 order_date=date(2026, 10, 1),
                 expected_amount=inv.total_amount or Decimal("20000000.00"),
@@ -64,8 +89,7 @@ def ensure_pos_for_invoices(db: Session, current_user_id: int = 1, target_invoic
             )
             db.add(new_po)
             existing_vendors.add(seller_clean)
-            po_count += 1
-            
+
     db.commit()
 
 
@@ -113,7 +137,9 @@ async def perform_bge_m3_matching(invoice: Invoice, db: Session, pos_cache: list
         inv_amt = float(invoice.total_amount or 0)
         
         for po in pos:
-            vendor_clean = po.vendor.strip().lower()
+            vendor_clean = (po.vendor or "").strip().lower()
+            if not vendor_clean:   # PO ten NCC rong khong duoc khop voi bat ky hoa don nao
+                continue
             if seller_clean in vendor_clean or vendor_clean in seller_clean:
                 po_amt = float(po.expected_amount or 0)
                 if abs(inv_amt - po_amt) < 1.0:
@@ -550,6 +576,74 @@ async def create_purchase_order(
     db.refresh(new_po)
     
     return {"message": "Đã tạo Đơn mua hàng (PO) mới thành công.", "data": new_po}
+
+
+def _get_po_or_404(db: Session, po_id: int) -> PurchaseOrder:
+    po = db.get(PurchaseOrder, po_id)
+    if po is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Đơn mua hàng (PO).")
+    return po
+
+
+@router.put("/purchase-orders/{po_id}")
+async def update_purchase_order(
+    po_id: int,
+    po_data: POUpdate,
+    db: Session = Depends(get_db),
+    current_user = Depends(require_role("KTV"))
+):
+    po = _get_po_or_404(db, po_id)
+    dup = db.query(PurchaseOrder).filter(PurchaseOrder.po_number == po_data.po_number,
+                                         PurchaseOrder.po_id != po_id).first()
+    if dup:
+        raise HTTPException(status_code=400, detail="Mã đơn mua hàng (PO) đã tồn tại.")
+
+    po.po_number = po_data.po_number
+    po.vendor = po_data.vendor
+    po.order_date = po_data.order_date
+    po.expected_amount = po_data.expected_amount
+    if po_data.status:
+        po.status = po_data.status
+
+    # Đổi số tiền dự kiến thì tính lại chênh lệch của các kết quả đối chiếu đang gắn với PO này
+    for rec in db.query(MatchingResult).filter(MatchingResult.po_id == po_id).all():
+        inv = db.get(Invoice, rec.invoice_id)
+        diff = Decimal(str((inv.total_amount if inv else 0) or 0)) - Decimal(str(po.expected_amount))
+        rec.amount_difference = diff
+        rec.match_status = "khop" if abs(diff) < Decimal("1.00") else "lech"
+        rec.checked_at = datetime.now()
+
+    db.commit()
+    db.refresh(po)
+    return {"message": "Đã cập nhật Đơn mua hàng (PO).", "data": po}
+
+
+@router.delete("/purchase-orders/{po_id}")
+async def delete_purchase_order(
+    po_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(require_role("KTV"))
+):
+    """Xóa PO. Nếu PO đã đối chiếu với hóa đơn đã duyệt hoặc đã xuất bảng kê thì không cho xóa
+    (sẽ làm sai số liệu đã chốt). Các hóa đơn chưa duyệt thì chỉ gỡ kết quả đối chiếu, có thể đối chiếu lại sau."""
+    po = _get_po_or_404(db, po_id)
+    matches = db.query(MatchingResult).filter(MatchingResult.po_id == po_id).all()
+    locked = []
+    for rec in matches:
+        inv = db.get(Invoice, rec.invoice_id)
+        if inv and (inv.status == "da_duyet" or inv.export_status == "da_xuat"):
+            locked.append(inv.invoice_number or f"#{inv.invoice_id}")
+    if locked:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Không thể xóa: PO đã đối chiếu với hóa đơn đã duyệt/đã xuất ({', '.join(locked)}).",
+        )
+
+    for rec in matches:
+        db.delete(rec)
+    db.delete(po)
+    db.commit()
+    return {"message": f"Đã xóa PO {po.po_number}.", "data": {"deleted": po_id, "unlinked_invoices": len(matches)}}
 
 
 # ---------------------------------------------------------

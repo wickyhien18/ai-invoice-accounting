@@ -32,3 +32,7 @@ backend/storage
 # File tam do pytest tao ra
 backend/test_tmp.db
 backend/test_uploads_tmp/
+
+# Thu muc tao nham khi chay script seed tu backend/scripts (da sua o config.py, co the xoa)
+backend/scripts/storage
+backend/local.db

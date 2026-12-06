@@ -74,7 +74,7 @@ export default function InvoiceList({ refreshKey = 0 }) {
       // Gọi API xóa (có thể truyền kèm mật khẩu trong body hoặc header tùy backend của bạn, ở đây gửi body json)
       await api(`/api/invoices/${deleteConfirmId}`, { 
         method: "DELETE",
-        body: { password: password.trim() } 
+        body: { password }   // gui dung mat khau nguoi dung go (mat khau co the co dau cach o dau/cuoi)
       });
       if (rows.length === 1 && currentPage > 1) setCurrentPage((p) => p - 1);   // xoa dong cuoi cua trang thi lui 1 trang
       else load();
